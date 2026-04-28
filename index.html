@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Space Legend - ACode Edition</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: white; }
+        canvas { display: block; }
+        #overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(0,0,0,0.8); z-index: 10; }
+        #ui { position: absolute; top: 10px; left: 10px; z-index: 5; pointer-events: none; }
+        .btn { padding: 15px 30px; font-size: 24px; background: #00d4ff; border: none; color: white; cursor: pointer; border-radius: 10px; margin-top: 20px; }
+        #ult-container { position: absolute; bottom: 20px; right: 20px; width: 150px; height: 20px; border: 2px solid #fff; }
+        #ult-bar { width: 0%; height: 100%; background: #ffea00; transition: width 0.3s; }
+        #mobile-ult { position: absolute; bottom: 50px; left: 20px; width: 70px; height: 70px; background: rgba(255, 234, 0, 0.5); border-radius: 50%; display: none; justify-content: center; align-items: center; font-weight: bold; border: 2px solid #fff; }
+    </style>
+</head>
+<body>
+
+    <div id="overlay">
+        <h1>SPACE LEGEND</h1>
+        <p>PC: Use Arrows to move, Space for Ultimate</p>
+        <p>Mobile: Drag to move, Tap Yellow button for Ultimate</p>
+        <button class="btn" onclick="startGame()">START GAME</button>
+    </div>
+
+    <div id="ui">
+        <div>Score: <span id="score">0</span></div>
+        <div>Level: <span id="level">1</span></div>
+    </div>
+
+    <div id="ult-container">
+        <div id="ult-bar"></div>
+    </div>
+    <div id="mobile-ult" onclick="activateUlt()">ULT</div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let score = 0, level = 1, gameActive = false, ultCharge = 0;
+        let keys = {};
+        const player = { x: canvas.width/2, y: canvas.height-100, w: 40, h: 40, speed: 7 };
+        const bullets = [], enemies = [], particles = [], stars = [];
+
+        // إنشاء النجوم للخلفية
+        for(let i=0; i<100; i++) stars.push({x: Math.random()*canvas.width, y: Math.random()*canvas.height, s: Math.random()*2});
+
+        // نظام الصوت (Audio Context)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(freq, type, duration) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        // التحكم (PC & Mobile)
+        window.addEventListener("keydown", e => keys[e.code] = true);
+        window.addEventListener("keyup", e => keys[e.code] = false);
+        window.addEventListener("touchmove", e => {
+            if(!gameActive) return;
+            player.x = e.touches[0].clientX - player.w/2;
+            document.getElementById("mobile-ult").style.display = "flex";
+        });
+
+        function startGame() {
+            document.getElementById("overlay").style.display = "none";
+            gameActive = true;
+            score = 0; level = 1; ultCharge = 0;
+            enemies.length = 0;
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+            spawnEnemy();
+            update();
+        }
+
+        function activateUlt() {
+            if(ultCharge >= 100) {
+                ultCharge = 0;
+                playSound(100, "sawtooth", 1);
+                for(let i=0; i<20; i++) {
+                    bullets.push({x: (canvas.width/20)*i, y: player.y, w: 10, h: 30, power: true});
+                }
+            }
+        }
+
+        function spawnEnemy() {
+            if(!gameActive) return;
+            let count = Math.min(level, 5);
+            for(let i=0; i<count; i++) {
+                enemies.push({
+                    x: Math.random() * (canvas.width - 40),
+                    y: -50 - (i * 100),
+                    w: 40, h: 40,
+                    speed: 2 + level
+                });
+            }
+            setTimeout(spawnEnemy, 2000 / level);
+        }
+
+        function update() {
+            if(!gameActive) return;
+
+            // تحريك اللاعب بالـ PC
+            if(keys["ArrowLeft"] && player.x > 0) player.x -= player.speed;
+            if(keys["ArrowRight"] && player.x < canvas.width - player.w) player.x += player.speed;
+            if(keys["Space"]) activateUlt();
+
+            // مسح الشاشة ورسم الخلفية
+            ctx.fillStyle = "#00050a";
+            ctx.fillRect(0,0, canvas.width, canvas.height);
+            
+            ctx.fillStyle = "#fff";
+            stars.forEach(s => {
+                s.y += (1 + level);
+                if(s.y > canvas.height) s.y = 0;
+                ctx.fillRect(s.x, s.y, s.s, s.s);
+            });
+
+            // رسم اللاعب
+            ctx.fillStyle = "#00d4ff";
+            ctx.shadowBlur = 15; ctx.shadowColor = "#00d4ff";
+            ctx.fillRect(player.x, player.y, player.w, player.h);
+            ctx.shadowBlur = 0;
+
+            // إطلاق الرصاص التلقائي
+            if(Date.now() % 20 < 2) {
+                bullets.push({x: player.x + player.w/2 - 2, y: player.y, w: 4, h: 15});
+                playSound(400, "square", 0.05);
+            }
+
+            // تحديث الرصاص
+            bullets.forEach((b, i) => {
+                b.y -= 10;
+                ctx.fillStyle = b.power ? "#ffea00" : "#fff";
+                ctx.fillRect(b.x, b.y, b.w, b.h);
+                if(b.y < 0) bullets.splice(i, 1);
+            });
+
+            // تحديث الوحوش
+            enemies.forEach((e, ei) => {
+                e.y += e.speed;
+                ctx.fillStyle = `hsl(${level * 40}, 100%, 50%)`;
+                ctx.fillRect(e.x, e.y, e.w, e.h);
+
+                // تصادم الرصاص
+                bullets.forEach((b, bi) => {
+                    if(b.x < e.x + e.w && b.x + b.w > e.x && b.y < e.y + e.h && b.y + b.h > e.y) {
+                        enemies.splice(ei, 1);
+                        if(!b.power) bullets.splice(bi, 1);
+                        score += 10;
+                        ultCharge = Math.min(100, ultCharge + 5);
+                        playSound(150, "sine", 0.1);
+                        
+                        // تغيير الليفل
+                        if(score % 100 === 0) {
+                            level++;
+                            playSound(600, "triangle", 0.5);
+                        }
+                    }
+                });
+
+                // تصادم اللاعب
+                if(player.x < e.x + e.w && player.x + player.w > e.x && player.y < e.y + e.h && player.y + player.h > e.y) {
+                    gameActive = false;
+                    playSound(50, "sawtooth", 0.5);
+                    alert("GAME OVER! Level: " + level + " Score: " + score);
+                    location.reload();
+                }
+            });
+
+            // تحديث واجهة المستخدم
+            document.getElementById("score").innerText = score;
+            document.getElementById("level").innerText = level;
+            document.getElementById("ult-bar").style.width = ultCharge + "%";
+
+            requestAnimationFrame(update);
+        }
+    </script>
+</body>
+</html><meta property="og:title" content="Space Legend - Play Now!">
+<meta property="og:description" content="لعبة فضائية حماسية صاوبتها بـ ACode، واش تقدر تغلبني؟">
+<meta property="og:image" content="https://via.placeholder.com/1200x630.png?text=Space+Legend">
+<meta name="theme-color" content="#00d4ff">
+
+</html><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Space Legend - لعبة فضاء ممتعة من صنع [سميتك]، جرب مهاراتك الآن!">
+<meta name="keywords" content="Space Legend, game, action, shooter, ACode game">
